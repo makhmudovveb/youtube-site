@@ -1,93 +1,23 @@
-import { addDoc, collection, deleteDoc, doc, getDocs, increment, orderBy, query, setDoc, updateDoc, where } from 'firebase/firestore';
-import { db, useFirebase } from './firebase';
 import { mockArticles, mockLessons } from '../data/mockData';
+import { supabaseConfigured, supabaseRest } from './supabase';
 import type { Article, ChatMessage, ContactMessage, Lesson } from '../types';
-
-// Единый слой данных: при подключении Firebase CRUD пишет в Firestore,
-// а до этого интерфейс работает с копией локальных mock-данных.
-let lessons = [...mockLessons]; let articles = [...mockArticles]; let messages: ContactMessage[] = []; const localChats = new Map<string, ChatMessage[]>();
-export async function getLessons() { if (!useFirebase || !db) return lessons; const snap = await getDocs(collection(db, 'lessons')); return snap.docs.map(x => ({ id: x.id, ...x.data() } as Lesson)); }
-export async function getArticles() { if (!useFirebase || !db) return articles; const snap = await getDocs(collection(db, 'articles')); return snap.docs.map(x => ({ id: x.id, ...x.data() } as Article)); }
-// setDoc с merge создаёт новый документ и обновляет существующий. Это исправляет
-// ошибку "No document to update" при первом сохранении урока или статьи.
-export async function saveLesson(item: Lesson) { if (!useFirebase || !db) { lessons = lessons.some(x => x.id === item.id) ? lessons.map(x => x.id === item.id ? item : x) : [item, ...lessons]; return; } const { id, ...data } = item; await setDoc(doc(db, 'lessons', id), data, { merge: true }); }
-export async function removeLesson(id: string) { if (!useFirebase || !db) { lessons = lessons.filter(x => x.id !== id); return; } await deleteDoc(doc(db, 'lessons', id)); }
-/**
- * Контактное обращение авторизованного человека одновременно становится первым
- * сообщением его единственного чата. Ключ чата — Firebase UID, не id обращения.
- */
-export async function sendMessage(message: Omit<ContactMessage, 'id' | 'createdAt' | 'read'>) {
-  // Firestore не принимает undefined, поэтому для гостя поле userId не пишем вовсе.
-  const { userId, ...contactData } = message;
-  const item = { ...contactData, ...(userId ? { userId } : {}), createdAt: new Date().toISOString(), read: false };
-  if (!useFirebase || !db) {
-    const id = crypto.randomUUID();
-    messages = [{ id, ...item }, ...messages];
-    if (userId) {
-      localChats.set(userId, [...(localChats.get(userId) || []), { id: crypto.randomUUID(), senderId: userId, senderName: message.name, text: message.message, createdAt: item.createdAt, sourceContactId: id }]);
-    }
-    return;
-  }
-  // Сначала получаем ID обращения. Он не позволит продублировать его при миграции старых чатов.
-  const contactRef = await addDoc(collection(db, 'messages'), item);
-  if (userId) {
-    await setDoc(doc(db, 'chats', userId), { userId, participantName: message.name, participantEmail: message.email, updatedAt: item.createdAt }, { merge: true });
-    await addDoc(collection(db, 'chats', userId, 'messages'), { senderId: userId, senderName: message.name, text: message.message, createdAt: item.createdAt, sourceContactId: contactRef.id });
-  }
-}
-export async function getMessages() { if (!useFirebase || !db) return messages; const snap = await getDocs(collection(db, 'messages')); return snap.docs.map(x => ({ id: x.id, ...x.data() } as ContactMessage)); }
-/** Удаление обращения доступно только администратору — это дополнительно защищено Firestore Rules. */
-export async function removeMessage(id: string) { if (!useFirebase || !db) { messages = messages.filter(x => x.id !== id); return; } await deleteDoc(doc(db, 'messages', id)); }
-export async function markMessageRead(id: string) { if (!useFirebase || !db) { messages = messages.map(x => x.id === id ? { ...x, read: true } : x); return; } await updateDoc(doc(db, 'messages', id), { read: true }); }
-
-/** Читаем сообщения отдельно: polling устойчивее realtime-слушателя в SPA/Vercel. */
-export async function getChatMessages(userId: string): Promise<ChatMessage[]> {
-  if (!useFirebase || !db) return localChats.get(userId) || [];
-  const messagesRef = collection(db, 'chats', userId, 'messages');
-  const snapshot = await getDocs(query(messagesRef, orderBy('createdAt', 'asc')));
-  return snapshot.docs.map(x => ({ id: x.id, ...x.data() } as ChatMessage));
-}
-
-/**
- * Переносит старые обращения авторизованного ученика в его один чат.
- * Вызывается только админом перед открытием диалога. ID обращения хранится
- * в sourceContactId, поэтому повторное открытие чата ничего не дублирует.
- */
-export async function syncContactMessagesToChat(userId: string) {
-  if (!useFirebase || !db) return;
-  const contacts = await getDocs(query(collection(db, 'messages'), where('userId', '==', userId)));
-  if (contacts.empty) return;
-  const existing = await getChatMessages(userId);
-  const imported = new Set(existing.map(item => item.sourceContactId).filter(Boolean));
-  const first = contacts.docs[0].data() as Omit<ContactMessage, 'id'>;
-  await setDoc(doc(db, 'chats', userId), { userId, participantName: first.name, participantEmail: first.email, updatedAt: new Date().toISOString() }, { merge: true });
-  for (const contact of contacts.docs) {
-    if (imported.has(contact.id)) continue;
-    const data = contact.data() as Omit<ContactMessage, 'id'>;
-    await addDoc(collection(db, 'chats', userId, 'messages'), { senderId: userId, senderName: data.name, text: data.message, createdAt: data.createdAt, sourceContactId: contact.id });
-  }
-}
-export async function sendChatMessage(userId: string, message: Omit<ChatMessage, 'id' | 'createdAt'>) {
-  if (!useFirebase || !db) { localChats.set(userId, [...(localChats.get(userId) || []), { id: crypto.randomUUID(), ...message, createdAt: new Date().toISOString() }]); return; }
-  await setDoc(doc(db, 'chats', userId), { userId, updatedAt: new Date().toISOString() }, { merge: true });
-  await addDoc(collection(db, 'chats', userId, 'messages'), { ...message, createdAt: new Date().toISOString() });
-}
-export async function addView(id: string) { if (!useFirebase || !db) { lessons = lessons.map(x => x.id === id ? { ...x, views: x.views + 1 } : x); return; } await updateDoc(doc(db, 'lessons', id), { views: increment(1) }); }
-export async function saveArticle(item: Article) { if (!useFirebase || !db) { articles = articles.some(x => x.id === item.id) ? articles.map(x => x.id === item.id ? item : x) : [item, ...articles]; return; } const { id, ...data } = item; await setDoc(doc(db, 'articles', id), data, { merge: true }); }
-export async function removeArticle(id: string) { if (!useFirebase || !db) { articles = articles.filter(x => x.id !== id); return; } await deleteDoc(doc(db, 'articles', id)); }
-
-/**
- * Загружает изображение в Cloudinary и возвращает его CDN URL.
- * В браузер попадают только cloud name и unsigned preset; API secret никогда
- * не добавляется в .env Vite. В настройках preset ограничьте типы/размер файлов.
- */
-export async function uploadImage(file: File, _folder: 'lesson-images' | 'article-images') {
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-  if (!cloudName || !uploadPreset) throw new Error('Настройте VITE_CLOUDINARY_CLOUD_NAME и VITE_CLOUDINARY_UPLOAD_PRESET в .env.local.');
-  const body = new FormData(); body.append('file', file); body.append('upload_preset', uploadPreset);
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body });
-  const payload = await response.json() as { secure_url?: string; error?: { message?: string } };
-  if (!response.ok || !payload.secure_url) throw new Error(payload.error?.message || 'Cloudinary не принял изображение.');
-  return payload.secure_url;
-}
+let lessons=[...mockLessons],articles=[...mockArticles],messages:ContactMessage[]=[];const localChats=new Map<string,ChatMessage[]>();
+type Row<T>={id:string;payload:T};
+async function rows<T>(table:string){return (await supabaseRest<Row<T>[]>(`${table}?select=id,payload`)).map(x=>x.payload)}
+async function upsert<T extends {id:string}>(table:string,item:T){await supabaseRest(table+'?on_conflict=id',{method:'POST',body:{id:item.id,payload:item}})}
+async function remove(table:string,id:string){await supabaseRest(`${table}?id=eq.${encodeURIComponent(id)}`,{method:'DELETE'})}
+export async function getLessons(){if(!supabaseConfigured)return lessons;return rows<Lesson>('lessons')}
+export async function getArticles(){if(!supabaseConfigured)return articles;return rows<Article>('articles')}
+export async function saveLesson(item:Lesson){if(!supabaseConfigured){lessons=lessons.some(x=>x.id===item.id)?lessons.map(x=>x.id===item.id?item:x):[item,...lessons];return}await upsert('lessons',item)}
+export async function removeLesson(id:string){if(!supabaseConfigured){lessons=lessons.filter(x=>x.id!==id);return}await remove('lessons',id)}
+export async function sendMessage(message:Omit<ContactMessage,'id'|'createdAt'|'read'>){const item:ContactMessage={...message,id:crypto.randomUUID(),createdAt:new Date().toISOString(),read:false};if(!supabaseConfigured){messages=[item,...messages];if(message.userId)localChats.set(message.userId,[...(localChats.get(message.userId)||[]),{id:crypto.randomUUID(),senderId:message.userId,senderName:message.name,text:message.message,createdAt:item.createdAt,sourceContactId:item.id}]);return}await upsert('contact_messages',item);if(message.userId){await supabaseRest('chat_threads?on_conflict=user_id',{method:'POST',body:{user_id:message.userId,participant_name:message.name,participant_email:message.email,updated_at:item.createdAt}});await supabaseRest('chat_messages',{method:'POST',body:{id:crypto.randomUUID(),user_id:message.userId,payload:{id:crypto.randomUUID(),senderId:message.userId,senderName:message.name,text:message.message,createdAt:item.createdAt,sourceContactId:item.id}}})}}
+export async function getMessages(){if(!supabaseConfigured)return messages;return rows<ContactMessage>('contact_messages')}
+export async function removeMessage(id:string){if(!supabaseConfigured){messages=messages.filter(x=>x.id!==id);return}await remove('contact_messages',id)}
+export async function markMessageRead(id:string){if(!supabaseConfigured){messages=messages.map(x=>x.id===id?{...x,read:true}:x);return}const item=(await rows<ContactMessage>('contact_messages')).find(x=>x.id===id);if(item)await upsert('contact_messages',{...item,read:true})}
+export async function getChatMessages(userId:string):Promise<ChatMessage[]>{if(!supabaseConfigured)return localChats.get(userId)||[];const data=await supabaseRest<Array<{payload:ChatMessage}>>(`chat_messages?user_id=eq.${encodeURIComponent(userId)}&select=payload&order=created_at.asc`);return data.map(x=>x.payload)}
+export async function syncContactMessagesToChat(userId:string){if(!supabaseConfigured)return;const contact=(await getMessages()).filter(x=>x.userId===userId);const existing=await getChatMessages(userId);const seen=new Set(existing.map(x=>x.sourceContactId));for(const item of contact)if(!seen.has(item.id))await supabaseRest('chat_messages',{method:'POST',body:{id:crypto.randomUUID(),user_id:userId,created_at:item.createdAt,payload:{id:crypto.randomUUID(),senderId:userId,senderName:item.name,text:item.message,createdAt:item.createdAt,sourceContactId:item.id}}})}
+export async function sendChatMessage(userId:string,message:Omit<ChatMessage,'id'|'createdAt'>){const item={...message,id:crypto.randomUUID(),createdAt:new Date().toISOString()};if(!supabaseConfigured){localChats.set(userId,[...(localChats.get(userId)||[]),item]);return}await supabaseRest('chat_messages',{method:'POST',body:{id:item.id,user_id:userId,created_at:item.createdAt,payload:item}});await supabaseRest('chat_threads?on_conflict=user_id',{method:'POST',body:{user_id:userId,updated_at:item.createdAt}})}
+export async function addView(id:string){if(!supabaseConfigured){lessons=lessons.map(x=>x.id===id?{...x,views:x.views+1}:x);return}await supabaseRest('rpc/increment_lesson_views',{method:'POST',body:{lesson_id:id}})}
+export async function saveArticle(item:Article){if(!supabaseConfigured){articles=articles.some(x=>x.id===item.id)?articles.map(x=>x.id===item.id?item:x):[item,...articles];return}await upsert('articles',item)}
+export async function removeArticle(id:string){if(!supabaseConfigured){articles=articles.filter(x=>x.id!==id);return}await remove('articles',id)}
+export async function uploadImage(file:File,_folder:'lesson-images'|'article-images'){const cloudName=import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;const uploadPreset=import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;if(!cloudName||!uploadPreset)throw new Error('Настройте параметры Cloudinary для загрузки изображения.');const body=new FormData();body.append('file',file);body.append('upload_preset',uploadPreset);const response=await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,{method:'POST',body});const payload=await response.json() as {secure_url?:string;error?:{message?:string}};if(!response.ok||!payload.secure_url)throw new Error(payload.error?.message||'Cloudinary не принял изображение.');return payload.secure_url}

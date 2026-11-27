@@ -7,7 +7,7 @@ export default function AboutPage() {
       <Seo title={t.about} description="Преподаватель английского языка." />
       <img
         className="h-96 w-full rounded-3xl object-cover"
-        src="https://images.unsplash.com/photo-1551836022-4c4c79ecde51?auto=format&fit=crop&w=700&q=80"
+        src="/about-me.png"
         alt="Teacher"
       />
       <div>

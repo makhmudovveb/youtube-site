@@ -37,6 +37,13 @@ function getBirthYear(value: string) {
   return year;
 }
 
+function formatBirthDate(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}.${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
+}
+
 export default function LoginPage() {
   const { login, register: signUp, loginWithGoogle } = useAuth();
   const { lang } = useApp();
@@ -46,6 +53,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const {
     register,
+    setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<Values>({ resolver: zodResolver(schema) });
@@ -110,6 +118,20 @@ export default function LoginPage() {
                 placeholder="ДД.ММ.ГГГГ"
                 maxLength={10}
                 {...register("birthDate")}
+                onChange={(event) => {
+                  const input = event.currentTarget;
+                  const digitsBeforeCaret = input.value
+                    .slice(0, input.selectionStart ?? input.value.length)
+                    .replace(/\D/g, "").length;
+                  const formatted = formatBirthDate(input.value);
+                  setValue("birthDate", formatted, { shouldDirty: true });
+                  input.value = formatted;
+                  const caret =
+                    digitsBeforeCaret +
+                    (digitsBeforeCaret >= 2 ? 1 : 0) +
+                    (digitsBeforeCaret >= 4 ? 1 : 0);
+                  requestAnimationFrame(() => input.setSelectionRange(caret, caret));
+                }}
               />
             </Field>
             <Field label="Telegram (необязательно)" className="col-span-2">

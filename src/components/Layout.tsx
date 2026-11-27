@@ -25,6 +25,7 @@ export function Layout() {
     ["/games", lang === "ru" ? "Игры" : "O‘yinlar"],
     ["/about", t.about],
     ["/contacts", t.contacts],
+    ["/progress", "Прогресс"], ["/article", "Article"], ["/grammar", "Grammar"], ["/cards", "Карточки"], ["/spin", "Spin"],
   ];
   const name = profile
     ? `${profile.firstName} ${profile.lastName}`.trim()
@@ -33,11 +34,11 @@ export function Layout() {
     <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link to="/" className="text-xl font-black text-brand-600">
-            Leniviy{" "}
-            <span className="text-slate-900 dark:text-white">Uchitel</span>
+          <Link to="/" className="flex items-center gap-2 text-xl font-black leading-tight text-slate-900 dark:text-white">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-2xl text-white">M</span>
+            <span>Makhmudov<br/><span className="text-brand-600">Sherzodbek</span></span>
           </Link>
-          <nav className="hidden gap-4 md:flex">
+          <nav className="hidden max-w-[58vw] flex-wrap justify-center gap-x-3 gap-y-1 text-sm md:flex">
             {links.map(([to, label]) => (
               <NavLink
                 key={to}

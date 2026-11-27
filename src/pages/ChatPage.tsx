@@ -7,7 +7,7 @@ import type { ChatMessage } from '../types';
 import { Seo } from '../components/Seo';
 import { PageLoader } from '../components/PageLoader';
 
-/** Небольшой чат с ручным обновлением: без onSnapshot и callback-cleanup Firebase. */
+/** Небольшой чат с ручным обновлением через защищённые Supabase-запросы. */
 export default function ChatPage({ adminMode = false }: { adminMode?: boolean }) {
   const { user, profile, isAdmin, loading } = useAuth(); const { userId } = useParams(); const chatUserId = adminMode ? userId : user?.uid;
   const [items, setItems] = useState<ChatMessage[]>([]); const [text, setText] = useState(''); const [error, setError] = useState(''); const [sending, setSending] = useState(false); const [refreshing, setRefreshing] = useState(false);
