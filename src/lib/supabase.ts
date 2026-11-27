@@ -1,9 +1,16 @@
+import { createClient } from '@supabase/supabase-js';
+
 export type SupabaseUser = { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 export type SupabaseSession = { access_token: string; refresh_token: string; user: SupabaseUser };
 const url = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const anon = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 export const supabaseAnonKey = anon;
 export const supabaseConfigured = Boolean(url && anon);
+// OAuth uses Supabase's SDK so it sends the public API key and builds the provider URL correctly.
+// Tokens remain handled by the existing AuthContext callback in the implicit browser flow.
+export const supabaseClient = supabaseConfigured ? createClient(url, anon, {
+  auth: { flowType: 'implicit', autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+}) : null;
 export function saveSession(session: SupabaseSession) { localStorage.setItem('sb-access-token', session.access_token); localStorage.setItem('sb-refresh-token', session.refresh_token); }
 export function clearSession() { localStorage.removeItem('sb-access-token'); localStorage.removeItem('sb-refresh-token'); }
 export async function supabaseAuth<T>(path: string, body?: unknown, token?: string, method?: string): Promise<T> {

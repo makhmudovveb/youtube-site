@@ -50,7 +50,9 @@ export default function LoginPage() {
   const nav = useNavigate();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(
+    () => new URLSearchParams(window.location.search).get("google_error") || "",
+  );
   const {
     register,
     setValue,

@@ -36,7 +36,18 @@ SQL-схема создаёт таблицы для пользователей, 
 1. Откройте **Authentication → Sign In / Providers** (в некоторых версиях панели пункт может называться **Providers**).
 2. Проверьте, что провайдер **Email** включён.
 3. Подтверждение почты можно оставить включённым. Тогда после регистрации откройте письмо Supabase и нажмите ссылку подтверждения до первого входа. Если письма нет, проверьте «Спам» и настройки SMTP проекта.
-4. Для начала не настраивайте Google-вход: email и пароль достаточны.
+#### Подключение входа через Google
+
+1. Откройте [Google Cloud Console](https://console.cloud.google.com/) и создайте проект (или выберите существующий).
+2. Перейдите в **Google Auth Platform → Clients → Create client** и выберите тип **Web application**.
+3. В **Authorized JavaScript origins** добавьте адрес сайта для разработки `http://localhost:5173`. После публикации добавьте туда и production origin, например `https://ваш-домен.uz`.
+4. В **Authorized redirect URIs** добавьте callback Supabase. Скопируйте его из **Supabase → Authentication → Sign In / Providers → Google**. Обычно он выглядит так: `https://ВАШ_PROJECT_REF.supabase.co/auth/v1/callback`. Это адрес возврата от Google в Supabase; он отличается от адреса сайта.
+5. Сохраните OAuth Client. Google покажет **Client ID** и **Client Secret**.
+6. В Supabase откройте **Authentication → Sign In / Providers → Google**, включите провайдер, вставьте Client ID и Client Secret и сохраните.
+7. Если в Google Auth Platform аудитория приложения находится в режиме **Testing**, добавьте свой Google-аккаунт в список **Test users**.
+8. В **Authentication → URL Configuration → Redirect URLs** разрешите адрес сайта после входа: `http://localhost:5173/**` и, после публикации, `https://ваш-домен.uz/**`.
+
+Client Secret вводится только в настройках Supabase. Не добавляйте его в `.env.local`, `VITE_*` или исходный код сайта. Google требует точного совпадения callback URI; Supabase затем возвращает пользователя только на разрешённый адрес сайта. [Инструкция Supabase для Google](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
 
 ### 4. Настройте адреса возврата после входа
 
